@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove personal data (addresses, tokens, real names) from logs before posting.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Home Assistant, Versatile Thermostat and VTherm TRV Guard versions
+      placeholder: "HA 2026.12.1, VTherm 13.0.0, TRV Guard 0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: trv
+    attributes:
+      label: TRV model and integration
+      placeholder: "e.g. Danfoss Ally via Zigbee2MQTT"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: attributes
+    attributes:
+      label: Attributes of the "TRV guard holding" sensor
+      description: Developer tools → States → binary_sensor.<thermostat>_trv_guard_holding
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug log
+      description: "Enable `custom_components.vtherm_trv: debug` and paste the relevant lines"
+      render: text

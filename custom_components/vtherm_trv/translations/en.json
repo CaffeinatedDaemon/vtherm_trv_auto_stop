@@ -1,0 +1,52 @@
+{
+  "title": "VTherm TRV Guard",
+  "config": {
+    "step": {
+      "user": {
+        "title": "VTherm TRV Guard",
+        "description": "Choose the Versatile Thermostats whose TRVs must stop calling for the boiler once the room has reached its target. Only over_climate thermostats can be chosen. Never select a thermostat that drives the boiler receiver itself.",
+        "data": {
+          "thermostats": "Thermostats to guard",
+          "stop_margin": "Hold when room is at least target + this",
+          "restart_gap": "Release when room is at most target - this",
+          "park_temperature": "TRV park setpoint (empty = TRV minimum)"
+        }
+      }
+    },
+    "error": {
+      "invalid_entity": "A selected thermostat does not exist.",
+      "not_over_climate": "A selected thermostat is not an over_climate thermostat.",
+      "no_thermostat": "Select at least one thermostat."
+    },
+    "abort": {
+      "already_configured": "VTherm TRV Guard is already configured. Use Configure to change it."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "VTherm TRV Guard",
+        "description": "Choose the thermostats to guard and the thresholds.",
+        "data": {
+          "thermostats": "Thermostats to guard",
+          "stop_margin": "Hold when room is at least target + this",
+          "restart_gap": "Release when room is at most target - this",
+          "park_temperature": "TRV park setpoint (empty = TRV minimum)"
+        }
+      }
+    },
+    "error": {
+      "invalid_entity": "A selected thermostat does not exist.",
+      "not_over_climate": "A selected thermostat is not an over_climate thermostat.",
+      "no_thermostat": "Select at least one thermostat."
+    }
+  },
+  "entity": {
+    "switch": {
+      "guard_enabled": { "name": "TRV guard" }
+    },
+    "binary_sensor": {
+      "holding": { "name": "TRV guard holding" }
+    }
+  }
+}
