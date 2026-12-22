@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- Fix: 0.3.2 failed to load ("cannot import name 'ATTR_COMPONENT'"). The
+  dashboard UI is now declared through Home Assistant's `async_when_setup`.
+- CI imports every module against Home Assistant, so an import error fails the
+  build instead of the install.
+
 ## 0.3.2
 
 - Fix: the dashboard tab and tile were not declared when the Versatile

@@ -36,3 +36,25 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m unittest discover -s tests -v
+
+  import:
+    name: Import against Home Assistant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Home Assistant and vtherm_api
+        run: pip install homeassistant "vtherm_api>=0.14.1"
+      - name: Import every module of the integration
+        run: |
+          python - <<'PY'
+          import importlib, pathlib, sys
+          sys.path.insert(0, ".")
+          pkg = "custom_components.vtherm_trv"
+          for f in sorted(pathlib.Path("custom_components/vtherm_trv").glob("*.py")):
+              name = pkg if f.stem == "__init__" else f"{pkg}.{f.stem}"
+              importlib.import_module(name)
+              print("ok", name)
+          PY

@@ -18,10 +18,10 @@ from typing import Any
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_COMPONENT, EVENT_COMPONENT_LOADED
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
+from homeassistant.setup import async_when_setup
 from vtherm_api import VThermAPI
 from vtherm_api.log_collector import get_vtherm_logger
 
@@ -71,20 +71,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     it is not loaded yet the declaration waits for it instead of being skipped.
     """
     del config
-    if DASHBOARD_DOMAIN in hass.config.components:
+
+    async def _dashboard_ready(hass: HomeAssistant, _component: str) -> None:
         await _async_register_ui_plugin(hass)
-        return True
 
-    _LOGGER.debug("vtherm_dashboard not loaded yet: dashboard UI waits for it")
-
-    @callback
-    def _component_loaded(event: Event) -> None:
-        if event.data.get(ATTR_COMPONENT) == DASHBOARD_DOMAIN:
-            hass.async_create_task(
-                _async_register_ui_plugin(hass), "vtherm_trv register dashboard UI"
-            )
-
-    hass.bus.async_listen(EVENT_COMPONENT_LOADED, _component_loaded)
+    # Runs at once if the dashboard is already set up, otherwise when it is.
+    async_when_setup(hass, DASHBOARD_DOMAIN, _dashboard_ready)
     return True
 
 
