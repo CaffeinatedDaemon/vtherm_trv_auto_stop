@@ -156,6 +156,7 @@ the thermostat's name, for example *Living Room TRV guard status*.
 | `select.<thermostat>_trv_guard_level`          | Instant, Fast, Medium or Slow (see [Levels](#levels)).                                            |
 | `number.<thermostat>_trv_guard_stop_margin`    | This room's stop margin.                                                                          |
 | `number.<thermostat>_trv_guard_restart_gap`    | This room's restart gap.                                                                          |
+| `button.<thermostat>_trv_guard_release_hold`   | Recovery: hands the thermostat back to VTherm now, whoever placed the hold.                      |
 | `binary_sensor.<thermostat>_trv_guard_holding` | On while the room is held.                                                                        |
 
 Attributes of the holding sensor: `reason`, `room_temperature`,
@@ -242,6 +243,9 @@ logger:
   Then hard-refresh the browser.
 - **No dashboard tile**: hard-refresh the dashboard. If it is still missing, check
   the browser console (F12) for messages mentioning `vtherm_trv`.
+- **Status says "Held by another plugin"** but you use no other inhibition
+  plugin: press **Release hold** (button entity or dashboard tab). The guard
+  takes over again on its next check.
 - **TRV stays `heating` while held**: check the TRV accepted the park setpoint
   (its `temperature` attribute). Some TRVs only report `idle` at their next
   update.

@@ -228,23 +228,29 @@ class TrvGuard:
         self.room = _as_float(attrs.get(ATTR_CURRENT_TEMPERATURE))
         self.target = _as_float(attrs.get(ATTR_TEMPERATURE))
 
-        inhibited = bool(
-            (attrs.get(ATTR_SPECIFIC_STATES) or {})
-            .get(ATTR_INHIBITION, {})
-            .get("inhibited", False)
-        )
+        snapshot = (attrs.get(ATTR_SPECIFIC_STATES) or {}).get(ATTR_INHIBITION) or {}
+        inhibited = bool(snapshot.get("inhibited", False))
 
-        if self.holding and not inhibited:
-            # The hold was lifted by someone else (or the snapshot was lost):
-            # forget it rather than fight.
+        if self.holding and not inhibited and self._vtherm_started():
+            # The hold was lifted by someone else: forget it rather than fight.
+            # Not before VTherm has restored its state, whose first publication
+            # may not carry the hold yet.
             _LOGGER.info("%s - hold no longer active in VTherm, forgetting it", self)
             self._owned.discard(self.vtherm_entity_id)
             self._save_owned()
 
         if inhibited and not self.holding:
-            # Another plugin inhibits this thermostat: never touch its hold.
-            self.decision = GuardDecision(False, Reason.OTHER_INHIBITION)
-            return
+            if self._is_our_hold(snapshot):
+                _LOGGER.warning(
+                    "%s - adopting a hold with this guard's signature "
+                    "(no entry stop, TRVs parked): its record was lost", self
+                )
+                self._owned.add(self.vtherm_entity_id)
+                self._save_owned()
+            else:
+                # Another plugin inhibits this thermostat: never touch its hold.
+                self.decision = GuardDecision(False, Reason.OTHER_INHIBITION)
+                return
 
         requested_state = attrs.get(ATTR_REQUESTED_STATE) or {}
         requested = requested_state.get("hvac_mode")
@@ -284,6 +290,52 @@ class TrvGuard:
             raise HomeAssistantError("Versatile Thermostat API is not available")
         return api
 
+    def _vtherm_started(self) -> bool:
+        """True once VTherm has restored its hold state and accepts hold commands."""
+        try:
+            return self._api().is_inhibition_started(self.vtherm_entity_id)
+        except (LookupError, TypeError, ValueError, HomeAssistantError):
+            return False
+
+    def _park_value(self, trv_attrs: dict[str, Any]) -> float:
+        if self._park_temperature is not None:
+            return self._park_temperature
+        return _as_float(trv_attrs.get(ATTR_MIN_TEMP)) or FALLBACK_PARK_TEMPERATURE
+
+    def _is_our_hold(self, snapshot: dict[str, Any]) -> bool:
+        """A hold this guard placed: no entry stop requested, every TRV parked.
+
+        The guard never asks VTherm to stop the TRVs (heat-only TRVs) and parks
+        them at their minimum setpoint, so this pair identifies its own holds
+        even if the record of them was lost.
+        """
+        if snapshot.get("entry_stop_requested") is not False:
+            return False
+        parked = 0
+        for trv in self.trv_entity_ids:
+            trv_state = self._hass.states.get(trv)
+            if trv_state is None or trv_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                continue
+            current = _as_float(trv_state.attributes.get(ATTR_TEMPERATURE))
+            if current is None or abs(current - self._park_value(trv_state.attributes)) >= 0.05:
+                return False
+            parked += 1
+        return parked > 0
+
+    async def async_force_release(self) -> None:
+        """Release the hold on this thermostat whoever placed it (manual recovery)."""
+        async with self._lock:
+            _LOGGER.warning("%s - releasing the hold on request", self)
+            try:
+                await self._api().unset_inhibition(self.vtherm_entity_id)
+            except (InhibitionNotStartedError, LookupError, TypeError, HomeAssistantError) as err:
+                raise HomeAssistantError(f"Could not release {self.vtherm_entity_id}: {err}") from err
+            self._owned.discard(self.vtherm_entity_id)
+            self._save_owned()
+            self._last_park_sent.clear()
+            self.detector.reset_switch_delay()
+        await self.async_evaluate()
+
     async def _hold(self) -> None:
         try:
             api = self._api()
@@ -305,8 +357,17 @@ class TrvGuard:
             await api.set_inhibition(self.vtherm_entity_id, False)
         except (InhibitionNotStartedError, LookupError, TypeError, HomeAssistantError) as err:
             _LOGGER.warning("%s - could not hold: %s", self, err)
-            self._owned.discard(self.vtherm_entity_id)
-            self._save_owned()
+            state = self._hass.states.get(self.vtherm_entity_id)
+            snapshot = (
+                ((state.attributes.get(ATTR_SPECIFIC_STATES) or {}).get(ATTR_INHIBITION) or {})
+                if state is not None
+                else {}
+            )
+            # Keep the record if VTherm applied the hold anyway: dropping it
+            # would leave a hold nobody releases.
+            if not snapshot.get("inhibited"):
+                self._owned.discard(self.vtherm_entity_id)
+                self._save_owned()
             self._schedule_retry()
             return
         self._last_park_sent.clear()
@@ -338,11 +399,7 @@ class TrvGuard:
             trv_state = self._hass.states.get(trv)
             if trv_state is None or trv_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 continue
-            park = self._park_temperature
-            if park is None:
-                park = _as_float(trv_state.attributes.get(ATTR_MIN_TEMP))
-            if park is None:
-                park = FALLBACK_PARK_TEMPERATURE
+            park = self._park_value(trv_state.attributes)
             current = _as_float(trv_state.attributes.get(ATTR_TEMPERATURE))
             if current is not None and abs(current - park) < 0.05:
                 continue

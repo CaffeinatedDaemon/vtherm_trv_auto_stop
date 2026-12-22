@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1
+
+- Fix: a hold placed just before the integration reloaded (for example after
+  changing its options) could be forgotten. The guard then reported the room as
+  "Held by another plugin" and never released it. The record of holds is kept in
+  memory across reloads and written to disk at once.
+- A hold with the guard's own signature (no entry stop, TRVs parked) is adopted
+  automatically, which also releases rooms stuck by the bug above.
+- A hold is no longer forgotten while VTherm is still starting up, nor when a
+  hold request fails but VTherm applied it.
+- "Release hold" button per room (and in the dashboard tab) to hand a thermostat
+  back to VTherm whoever placed the hold.
+
 ## 0.3.0
 
 - Levels: Instant, Fast, Medium and Slow, selectable per room. The smarter levels

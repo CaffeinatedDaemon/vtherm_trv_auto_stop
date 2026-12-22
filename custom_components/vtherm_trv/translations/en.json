@@ -86,6 +86,11 @@
       "restart_gap": {
         "name": "TRV guard restart gap"
       }
+    },
+    "button": {
+      "release": {
+        "name": "TRV guard release hold"
+      }
     }
   }
 }

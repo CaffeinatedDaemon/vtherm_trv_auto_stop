@@ -12,6 +12,7 @@ PLATFORMS: list[Platform] = [
     Platform.SELECT,
     Platform.SENSOR,
     Platform.NUMBER,
+    Platform.BUTTON,
     Platform.BINARY_SENSOR,
 ]
 
@@ -26,6 +27,8 @@ DEFAULT_RESTART_GAP = 0.3
 FALLBACK_PARK_TEMPERATURE = 5.0
 
 STORAGE_KEY = f"{DOMAIN}.owned"
+DATA_STORE = "store"
+DATA_OWNED = "owned"
 STORAGE_VERSION = 1
 
 # A TRV setpoint is re-parked at most this often, so a TRV that refuses or

@@ -23,6 +23,7 @@ ENTITY_LABELS: dict[str, str] = {
     "level": "TRV guard level",
     "stop_margin": "TRV guard stop margin",
     "restart_gap": "TRV guard restart gap",
+    "release": "TRV guard release hold",
 }
 
 

@@ -64,6 +64,10 @@ const en = {
   "config.restart_gap.label": "Restart gap",
   "config.restart_gap.helper": "Heat again once the room falls to target − this.",
   "config.trvs": "TRVs of this thermostat",
+  "config.release.label": "Release hold",
+  "config.release.helper":
+    "Hands the thermostat back to VTherm now, whoever placed the hold. Use it if the status says it is held by another plugin.",
+  "config.release.button": "Release",
 };
 
 function defineTranslations(english) {
@@ -125,6 +129,7 @@ function guardEntities(hass, thermostatId) {
     status: byKey.status,
     stopMargin: byKey.stop_margin,
     restartGap: byKey.restart_gap,
+    release: byKey.release,
   };
 }
 
@@ -373,6 +378,9 @@ class TrvGuardConfigCard extends HTMLElement {
                         border-radius: 6px; border: 1px solid var(--divider-color);
                         background: var(--card-background-color, var(--primary-background-color)); }
         input { width: 5em; text-align: right; }
+        button { font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+                 border: 1px solid var(--primary-color); color: var(--primary-color);
+                 background: transparent; }
         .unit { color: var(--secondary-text-color); }
         .trvs { color: var(--secondary-text-color); font-size: 0.8rem; margin-top: 12px; }
       </style>
@@ -385,6 +393,10 @@ class TrvGuardConfigCard extends HTMLElement {
         : "—")}
       ${field("config.stop_margin.label", "config.stop_margin.helper", numberBox("stop_margin", margin, -1, 1))}
       ${field("config.restart_gap.label", "config.restart_gap.helper", numberBox("restart_gap", gap, 0, 2))}
+      ${ids.release && (holding?.state === "on" || reason === "other_inhibition")
+        ? field("config.release.label", "config.release.helper",
+            `<button name="release">${escapeHtml(t("config.release.button"))}</button>`)
+        : ""}
       ${trvs ? `<div class="trvs">${escapeHtml(t("config.trvs"))}: ${escapeHtml(trvs)}</div>` : ""}
     `;
 
@@ -394,6 +406,8 @@ class TrvGuardConfigCard extends HTMLElement {
       sw.addEventListener("change", () =>
         this._call("switch", sw.checked ? "turn_on" : "turn_off", { entity_id: ids.enabled }));
     }
+    this.shadowRoot.querySelector("button[name=release]")?.addEventListener("click", () =>
+      this._call("button", "press", { entity_id: ids.release }));
     this.shadowRoot.querySelector("select[name=level]")?.addEventListener("change", (ev) =>
       this._call("select", "select_option", { entity_id: ids.level, option: ev.target.value }));
     for (const [name, entityId] of [["stop_margin", ids.stopMargin], ["restart_gap", ids.restartGap]]) {

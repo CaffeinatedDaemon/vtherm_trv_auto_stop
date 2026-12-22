@@ -30,6 +30,8 @@ from .const import (
     CONF_STOP_MARGIN,
     CONF_THERMOSTATS,
     DASHBOARD_DOMAIN,
+    DATA_OWNED,
+    DATA_STORE,
     DASHBOARD_VERSION,
     DEFAULT_RESTART_GAP,
     DEFAULT_STOP_MARGIN,
@@ -100,15 +102,33 @@ def _options(entry: ConfigEntry) -> dict:
     return {**entry.data, **entry.options}
 
 
+async def _async_owned(hass: HomeAssistant) -> tuple[Store, set[str]]:
+    """The set of thermostats this integration holds, shared for the whole HA run.
+
+    Loaded from disk once, then kept in memory, so a reload of the entry (an
+    options change) sees the holds placed a moment before. Reading it back from
+    disk on each setup lost a hold whose write was still pending, and the guard
+    then took its own hold for another plugin's.
+    """
+    data = hass.data.setdefault(DOMAIN, {})
+    if DATA_OWNED not in data:
+        store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        saved = await store.async_load() or {}
+        data[DATA_STORE] = store
+        data[DATA_OWNED] = set(saved.get("owned", []))
+    return data[DATA_STORE], data[DATA_OWNED]
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: TrvGuardConfigEntry) -> bool:
     """Create one guard per configured thermostat."""
-    store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-    saved = await store.async_load() or {}
-    owned: set[str] = set(saved.get("owned", []))
+    store, owned = await _async_owned(hass)
 
     @callback
     def save_owned() -> None:
-        store.async_delay_save(lambda: {"owned": sorted(owned)}, 1)
+        # Written at once (not delayed): a hold must be on disk before a crash
+        # or restart, or it would be mistaken for another plugin's afterwards.
+        snapshot = {"owned": sorted(owned)}
+        hass.async_create_task(store.async_save(snapshot), "vtherm_trv save holds")
 
     opts = _options(entry)
     park = opts.get(CONF_PARK_TEMPERATURE)
@@ -155,12 +175,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrvGuardConfigEntry) ->
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """The integration is removed: hand every held thermostat back to VTherm."""
-    store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-    saved = await store.async_load() or {}
-    owned: set[str] = set(saved.get("owned", []))
+    store, owned = await _async_owned(hass)
     for vtherm_entity_id in list(owned):
         guard = TrvGuard(hass, vtherm_entity_id, 0, 0, None, owned, lambda: None)
         await guard.async_release()
     if owned:
         _LOGGER.warning("Could not release the hold of %s; release it from VTherm", owned)
     await store.async_remove()
+    hass.data.pop(DOMAIN, None)
