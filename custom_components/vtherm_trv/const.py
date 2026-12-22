@@ -7,7 +7,13 @@ from homeassistant.const import Platform
 DOMAIN = "vtherm_trv"
 VTHERM_DOMAIN = "versatile_thermostat"
 
-PLATFORMS: list[Platform] = [Platform.SWITCH, Platform.BINARY_SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.SWITCH,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.NUMBER,
+    Platform.BINARY_SENSOR,
+]
 
 CONF_THERMOSTATS = "thermostats"
 CONF_STOP_MARGIN = "stop_margin"
@@ -25,8 +31,9 @@ STORAGE_VERSION = 1
 # A TRV setpoint is re-parked at most this often, so a TRV that refuses or
 # rounds the value cannot cause a command storm.
 PARK_RESEND_MIN_SEC = 60
-# Periodic re-evaluation: catches anything missed (restart, refused call).
-REEVALUATE_INTERVAL_SEC = 300
+# Periodic re-evaluation: keeps the score and the switch delay moving when the
+# room temperature is stable, and catches anything missed (restart, refused call).
+REEVALUATE_INTERVAL_SEC = 60
 # Delay before retrying a failed hold or release.
 RETRY_DELAY_SEC = 60
 

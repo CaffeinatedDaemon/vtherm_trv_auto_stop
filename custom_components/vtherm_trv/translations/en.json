@@ -4,18 +4,18 @@
     "step": {
       "user": {
         "title": "VTherm TRV Guard",
-        "description": "Choose the Versatile Thermostats whose TRVs must stop calling for the boiler once the room has reached its target. Only over_climate thermostats can be chosen. Never select a thermostat that drives the boiler receiver itself.",
+        "description": "Choose the Versatile Thermostats whose TRVs must stop calling for the boiler once the room has reached its target. Only over_climate (TRV) thermostats are listed. Never select a thermostat that drives the boiler receiver itself. The margin and gap below only seed rooms added for the first time: each room then has its own controls.",
         "data": {
           "thermostats": "Thermostats to guard",
-          "stop_margin": "Hold when room is at least target + this",
-          "restart_gap": "Release when room is at most target - this",
+          "stop_margin": "Default stop margin (new rooms): hold at target + this",
+          "restart_gap": "Default restart gap (new rooms): release at target - this",
           "park_temperature": "TRV park setpoint (empty = TRV minimum)"
         }
       }
     },
     "error": {
-      "invalid_entity": "A selected thermostat does not exist.",
-      "not_over_climate": "A selected thermostat is not an over_climate thermostat.",
+      "invalid_entity": "{entity} does not exist any more.",
+      "not_over_climate": "{entity} is not an over_climate (TRV) thermostat, so it cannot be guarded.",
       "no_thermostat": "Select at least one thermostat."
     },
     "abort": {
@@ -26,27 +26,66 @@
     "step": {
       "init": {
         "title": "VTherm TRV Guard",
-        "description": "Choose the thermostats to guard and the thresholds.",
+        "description": "Choose the thermostats to guard. The margin and gap only seed rooms added for the first time; each room keeps its own values.",
         "data": {
           "thermostats": "Thermostats to guard",
-          "stop_margin": "Hold when room is at least target + this",
-          "restart_gap": "Release when room is at most target - this",
+          "stop_margin": "Default stop margin (new rooms): hold at target + this",
+          "restart_gap": "Default restart gap (new rooms): release at target - this",
           "park_temperature": "TRV park setpoint (empty = TRV minimum)"
         }
       }
     },
     "error": {
-      "invalid_entity": "A selected thermostat does not exist.",
-      "not_over_climate": "A selected thermostat is not an over_climate thermostat.",
+      "invalid_entity": "{entity} does not exist any more.",
+      "not_over_climate": "{entity} is not an over_climate (TRV) thermostat, so it cannot be guarded.",
       "no_thermostat": "Select at least one thermostat."
     }
   },
   "entity": {
     "switch": {
-      "guard_enabled": { "name": "TRV guard" }
+      "guard_enabled": {
+        "name": "TRV guard"
+      }
     },
     "binary_sensor": {
-      "holding": { "name": "TRV guard holding" }
+      "holding": {
+        "name": "TRV guard holding"
+      }
+    },
+    "select": {
+      "level": {
+        "name": "TRV guard level",
+        "state": {
+          "instant": "Instant",
+          "fast": "Fast",
+          "medium": "Medium",
+          "slow": "Slow"
+        }
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "TRV guard status",
+        "state": {
+          "at_target": "Temperature reached",
+          "release_pending": "Temperature reached (resuming soon)",
+          "confirming": "Confirming temperature",
+          "below_target": "Heating",
+          "disabled": "Guard off",
+          "not_heating": "Thermostat off",
+          "vtherm_not_heating": "Thermostat off (window, safety or central mode)",
+          "no_temperature": "No room temperature",
+          "other_inhibition": "Held by another plugin"
+        }
+      }
+    },
+    "number": {
+      "stop_margin": {
+        "name": "TRV guard stop margin"
+      },
+      "restart_gap": {
+        "name": "TRV guard restart gap"
+      }
     }
   }
 }

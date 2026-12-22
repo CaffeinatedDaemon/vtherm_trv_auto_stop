@@ -54,6 +54,9 @@ stateDiagram-v2
     end note
 ```
 
+- **Levels: Instant, Fast, Medium, Slow.** Like VTherm auto start/stop, the guard
+  can confirm that a room really is warm before holding it, and waits a minimum
+  time between switches so the boiler is not short-cycled.
 - **Uses VTherm's own room sensor and target.** It does not depend on the TRV's
   internal sensor, external-sensor quirks or self-regulation setpoints.
 - **Built on VTherm's inhibition API.** Your mode, preset and target are kept.
@@ -93,43 +96,96 @@ Go to **Settings → Devices & services → Add integration → VTherm TRV Guard
 | Option                   | Default    | Meaning                                                                                       |
 | ------------------------ | ---------- | --------------------------------------------------------------------------------------------- |
 | Thermostats to guard     | —          | The `over_climate` VTherms whose TRVs are guarded.                                            |
-| Stop margin              | `0.0 °C`   | Hold once the room reaches *target + margin*. A negative value holds just before the target.  |
-| Restart gap              | `0.3 °C`   | Release once the room falls to *target − gap*.                                                |
+| Default stop margin      | `0.0 °C`   | Seed for new rooms: hold once the room reaches *target + margin*. A negative value holds just before the target. |
+| Default restart gap      | `0.3 °C`   | Seed for new rooms: release once the room falls to *target − gap*.                            |
 | TRV park setpoint        | *(empty)*  | Setpoint given to the TRVs while held. Empty uses each TRV's own minimum (usually 5 °C).      |
 
-Change these at any time with **Configure** on the integration.
+Change these at any time with **Configure** on the integration. Only
+over_climate (TRV) thermostats are offered. The margin and gap only seed a room
+the first time it is guarded. After that, each room has its own **stop margin**
+and **restart gap** controls, in the dashboard tab or on the room's device.
+
+> [!NOTE]
+> Settings are per **thermostat** (room), not per TRV. VTherm holds a thermostat
+> as a whole, and all TRVs of a room share its room sensor, so a room with two
+> TRVs holds and releases both together.
 
 > [!WARNING]
 > Only pick room thermostats. Never pick a thermostat that drives the boiler
 > receiver itself. The central boiler entity is not a TRV of a room thermostat,
 > so the guard never touches it.
 
+### Levels
+
+Each room has a **TRV guard level** select. It sets how cautiously the guard
+switches.
+
+| Level              | Minimum time between switches | Score needed to hold | Character                                   |
+| ------------------ | ----------------------------- | -------------------- | ------------------------------------------- |
+| Instant (default)  | none                          | none                 | Holds as soon as the room reaches target    |
+| Fast               | 5 min                         | 1 °C·min             | Holds quickly, ignores brief spikes         |
+| Medium             | 10 min                        | 3 °C·min             | Balanced                                    |
+| Slow               | 20 min                        | 6 °C·min             | Fewest switches, gentlest on the boiler     |
+
+How the smarter levels decide, in plain words:
+
+1. **Score.** Each minute the room spends above target adds *(room − target) ×
+   minutes* to a score. Time below target takes it away. When the room crosses
+   the target, the score is halved rather than reset, so a short wobble does not
+   restart the count. For example, Medium holds after 0.3 °C above target for
+   10 minutes, or 0.6 °C above for 5.
+2. **Trend.** The room temperature is projected ahead with VTherm's temperature
+   trend. A room that is above target but already cooling fast is not held, and
+   a held room that is cooling is released a little early, so it never gets cold.
+3. **Minimum time.** After a hold or a release, the next switch waits for the
+   level's minimum time. This protects the boiler from short cycles.
+4. **You stay in control.** Changing the target, preset or mode, or turning the
+   guard back on, clears the wait so the guard decides at once. A held room that
+   falls a full 1 °C below the release line is released at once, whatever the
+   level.
+
 ### Entities
 
-Each guarded thermostat's device gets:
+Each guarded thermostat's device gets the entities below. Their names start with
+the thermostat's name, for example *Living Room TRV guard status*.
 
 | Entity                                         | Description                                                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `switch.<thermostat>_trv_guard`                | Turns the guard on or off for that room (on by default). Turning it off releases a hold at once. |
+| `sensor.<thermostat>_trv_guard_status`         | What the guard is doing, as text: *Temperature reached*, *Confirming temperature*, *Heating*, … Put it on any card. |
+| `select.<thermostat>_trv_guard_level`          | Instant, Fast, Medium or Slow (see [Levels](#levels)).                                            |
+| `number.<thermostat>_trv_guard_stop_margin`    | This room's stop margin.                                                                          |
+| `number.<thermostat>_trv_guard_restart_gap`    | This room's restart gap.                                                                          |
 | `binary_sensor.<thermostat>_trv_guard_holding` | On while the room is held.                                                                        |
 
 Attributes of the holding sensor: `reason`, `room_temperature`,
-`target_temperature`, `hold_from`, `release_below`, `trv_entities`.
+`target_temperature`, `hold_from`, `release_below`, `level`, `trv_entities`.
+The status sensor adds `score`, `score_threshold`, `min_minutes` and
+`projected_temperature`.
 
-| `reason`             | Meaning                                                        |
-| -------------------- | -------------------------------------------------------------- |
-| `at_target`          | Holding: room at target, TRVs parked                           |
-| `below_target`       | Watching: TRVs heating normally                                |
-| `disabled`           | Guard switch is off                                            |
-| `not_heating`        | You set the thermostat to off                                  |
-| `vtherm_not_heating` | VTherm is off for another reason (window, safety, central mode) |
-| `no_temperature`     | No room temperature; VTherm is in control                      |
-| `other_inhibition`   | Another plugin holds this thermostat; the guard leaves it alone |
+| Status / `reason`    | Shown as                              | Meaning                                                        |
+| -------------------- | ------------------------------------- | -------------------------------------------------------------- |
+| `at_target`          | Temperature reached                   | Holding: room at target, TRVs parked                           |
+| `release_pending`    | Temperature reached (resuming soon)   | Holding, room cooled; waiting for the level's minimum time     |
+| `confirming`         | Confirming temperature                | At target, the score or minimum time is not reached yet        |
+| `below_target`       | Heating                               | Watching: TRVs heating normally                                |
+| `disabled` | Guard off | Guard switch is off                                            |
+| `not_heating` | Thermostat off | You set the thermostat to off                                  |
+| `vtherm_not_heating` | Thermostat off (window, safety or central mode) | VTherm is off for another reason (window, safety, central mode) |
+| `no_temperature` | No room temperature | No room temperature; VTherm is in control                      |
+| `other_inhibition` | Held by another plugin | Another plugin holds this thermostat; the guard leaves it alone |
 
-## 📊 Dashboard widget
+## 📊 Versatile Thermostat dashboard
 
-If the Versatile Thermostat dashboard is installed, each guarded thermostat gets a
-**TRV guard** tile. While a room is held, the dashboard's own status only says
+If the Versatile Thermostat dashboard is installed, the plugin adds two things to
+each guarded thermostat. No change to the dashboard is needed.
+
+**Settings tab.** A **TRV guard** section in the thermostat's menu, under
+*Features*, next to the other feature settings. It shows the live status and
+lets you turn the guard on or off and set the level, stop margin and restart gap.
+Each change applies immediately.
+
+**Overview tile.** A **TRV guard** tile. While a room is held, the dashboard's own status only says
 *"control withdrawn by a plugin"*. The tile explains it:
 
 - the state: **Holding**, **Watching** or **Off**
@@ -140,8 +196,10 @@ If the Versatile Thermostat dashboard is installed, each guarded thermostat gets
 
 > [!NOTE]
 > While a room is held, the VTherm card shows **Off** with the reason
-> `hvac_off_inhibition`. This is expected: heating resumes by itself when the
-> room cools below *target − gap*.
+> `hvac_off_inhibition`. Home Assistant only allows a fixed set of modes, so it
+> cannot say "Temperature reached" there. Show the **TRV guard status** sensor next
+> to the thermostat instead. Heating resumes by itself when the room cools below
+> *target − gap*.
 
 ## 🧪 Try it on one room first
 
@@ -179,6 +237,9 @@ logger:
 - **Not in "Add integration"**: check `manifest.json` is directly in
   `config/custom_components/vtherm_trv/`, restart, then hard-refresh the browser
   (Ctrl+F5).
+- **"Icon not available"**: restart Home Assistant fully. It only reads the
+  integration's `brand/` icons at startup (needs Home Assistant 2026.3 or later).
+  Then hard-refresh the browser.
 - **No dashboard tile**: hard-refresh the dashboard. If it is still missing, check
   the browser console (F12) for messages mentioning `vtherm_trv`.
 - **TRV stays `heating` while held**: check the TRV accepted the park setpoint

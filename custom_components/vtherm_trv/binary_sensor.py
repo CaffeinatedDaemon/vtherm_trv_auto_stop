@@ -40,5 +40,6 @@ class TrvGuardHoldingSensor(TrvGuardEntity, BinarySensorEntity):
             "target_temperature": self._guard.target,
             "hold_from": self._guard.hold_from,
             "release_below": self._guard.release_below,
+            "level": self._guard.level.value,
             "trv_entities": self._guard.trv_entity_ids,
         }

@@ -61,7 +61,7 @@ from .const import (
     RETRY_DELAY_SEC,
     SIGNAL_GUARD_UPDATED,
 )
-from .decision import GuardDecision, GuardInputs, Reason, decide
+from .decision import GuardDecision, GuardInputs, HoldDetector, Level, Reason
 
 _LOGGER = get_vtherm_logger(__name__)
 
@@ -88,8 +88,10 @@ class TrvGuard:
     ) -> None:
         self._hass = hass
         self.vtherm_entity_id = vtherm_entity_id
-        self._stop_margin = stop_margin
-        self._restart_gap = restart_gap
+        # Per-room values. The entry options only seed them: the number entities
+        # restore the room's own value at startup.
+        self.stop_margin = stop_margin
+        self.restart_gap = restart_gap
         self._park_temperature = park_temperature
         # Shared set of the VTherms this integration holds, persisted so that a
         # hold restored by VTherm after a restart is still recognized as ours.
@@ -97,6 +99,7 @@ class TrvGuard:
         self._save_owned = save_owned
 
         self.enabled = True
+        self.detector = HoldDetector()
         self.decision = GuardDecision(False, Reason.BELOW_TARGET)
         self.trv_entity_ids: list[str] = []
         self.room: float | None = None
@@ -107,6 +110,9 @@ class TrvGuard:
         self._trv_unsub: Callable[[], None] | None = None
         self._retry_unsub: Callable[[], None] | None = None
         self._last_park_sent: dict[str, float] = {}
+        # Last user-facing request seen, to spot a deliberate change
+        # (target, preset or mode) that must not wait for the switch delay.
+        self._last_request: tuple | None = None
 
     # --- Public state -------------------------------------------------------
 
@@ -116,14 +122,18 @@ class TrvGuard:
         return self.vtherm_entity_id in self._owned
 
     @property
+    def level(self) -> Level:
+        return self.detector.level
+
+    @property
     def hold_from(self) -> float | None:
         """Room temperature from which the thermostat is held."""
-        return None if self.target is None else round(self.target + self._stop_margin, 2)
+        return None if self.target is None else round(self.target + self.stop_margin, 2)
 
     @property
     def release_below(self) -> float | None:
         """Room temperature at or under which a hold is released."""
-        return None if self.target is None else round(self.target - self._restart_gap, 2)
+        return None if self.target is None else round(self.target - self.restart_gap, 2)
 
     # --- Lifecycle ------------------------------------------------------------
 
@@ -164,6 +174,24 @@ class TrvGuard:
     async def async_set_enabled(self, enabled: bool) -> None:
         """Enable or disable the guard for this thermostat."""
         self.enabled = enabled
+        self.detector.reset_switch_delay()
+        await self.async_evaluate()
+
+    async def async_set_thresholds(
+        self, stop_margin: float | None = None, restart_gap: float | None = None
+    ) -> None:
+        """Change this room's stop margin or restart gap."""
+        if stop_margin is not None:
+            self.stop_margin = stop_margin
+        if restart_gap is not None:
+            self.restart_gap = restart_gap
+        self.detector.reset_switch_delay()
+        await self.async_evaluate()
+
+    async def async_set_level(self, level: Level) -> None:
+        """Change how cautiously the guard switches."""
+        self.detector.set_level(level)
+        self.detector.reset_switch_delay()
         await self.async_evaluate()
 
     # --- Evaluation -----------------------------------------------------------
@@ -218,8 +246,15 @@ class TrvGuard:
             self.decision = GuardDecision(False, Reason.OTHER_INHIBITION)
             return
 
-        requested = (attrs.get(ATTR_REQUESTED_STATE) or {}).get("hvac_mode")
-        self.decision = decide(
+        requested_state = attrs.get(ATTR_REQUESTED_STATE) or {}
+        requested = requested_state.get("hvac_mode")
+        request = (requested, requested_state.get("preset"), self.target)
+        if self._last_request is not None and request != self._last_request:
+            self.detector.reset_switch_delay()
+        self._last_request = request
+
+        slope = _as_float((attrs.get(ATTR_SPECIFIC_STATES) or {}).get("temperature_slope"))
+        self.decision = self.detector.update(
             GuardInputs(
                 enabled=self.enabled,
                 requested_mode=requested,
@@ -227,9 +262,11 @@ class TrvGuard:
                 holding=self.holding,
                 room=self.room,
                 target=self.target,
-                stop_margin=self._stop_margin,
-                restart_gap=self._restart_gap,
-            )
+                stop_margin=self.stop_margin,
+                restart_gap=self.restart_gap,
+                slope_per_hour=slope,
+            ),
+            time.monotonic(),
         )
 
         if self.decision.hold and not self.holding:
