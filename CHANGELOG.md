@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Fix: the dashboard tab and tile were not declared when the Versatile
+  Thermostat dashboard finished loading after this integration at startup. The
+  declaration now waits for the dashboard, and the log says when it is declared.
+
 ## 0.3.1
 
 - Fix: a hold placed just before the integration reloaded (for example after

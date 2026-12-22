@@ -18,7 +18,8 @@ from typing import Any
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import ATTR_COMPONENT, EVENT_COMPONENT_LOADED
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from vtherm_api import VThermAPI
@@ -31,7 +32,9 @@ from .const import (
     CONF_THERMOSTATS,
     DASHBOARD_DOMAIN,
     DATA_OWNED,
+    DATA_STATIC,
     DATA_STORE,
+    DATA_UI_PLUGIN,
     DASHBOARD_VERSION,
     DEFAULT_RESTART_GAP,
     DEFAULT_STOP_MARGIN,
@@ -62,25 +65,53 @@ def _manifest_version() -> str:
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Serve the dashboard widget when the Versatile Thermostat dashboard is installed."""
+    """Declare the dashboard UI (tab and tile) to the Versatile Thermostat dashboard.
+
+    The dashboard may finish loading after this integration at startup, so when
+    it is not loaded yet the declaration waits for it instead of being skipped.
+    """
     del config
-    if DASHBOARD_DOMAIN not in hass.config.components:
+    if DASHBOARD_DOMAIN in hass.config.components:
+        await _async_register_ui_plugin(hass)
         return True
-    version = await hass.async_add_executor_job(_manifest_version)
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(_WWW_DIR), cache_headers=False)]
-    )
-    api = VThermAPI.get_vtherm_api(hass)
-    if api is not None:
-        try:
-            api.register_ui_plugin(
-                UI_PLUGIN_ID, f"{STATIC_URL}/{_UI_MODULE}?v={version}", DASHBOARD_VERSION
+
+    _LOGGER.debug("vtherm_dashboard not loaded yet: dashboard UI waits for it")
+
+    @callback
+    def _component_loaded(event: Event) -> None:
+        if event.data.get(ATTR_COMPONENT) == DASHBOARD_DOMAIN:
+            hass.async_create_task(
+                _async_register_ui_plugin(hass), "vtherm_trv register dashboard UI"
             )
-        except ValueError as err:
-            # Already registered: async_setup runs once per HA start, so this
-            # only happens if another integration took the same identifier.
-            _LOGGER.warning("Dashboard widget not registered: %s", err)
+
+    hass.bus.async_listen(EVENT_COMPONENT_LOADED, _component_loaded)
     return True
+
+
+async def _async_register_ui_plugin(hass: HomeAssistant) -> None:
+    """Serve the UI module and declare it, once per Home Assistant run."""
+    data = hass.data.setdefault(DOMAIN, {})
+    if data.get(DATA_UI_PLUGIN):
+        return
+    api = VThermAPI.get_vtherm_api(hass)
+    if api is None:
+        _LOGGER.warning("Versatile Thermostat API not found: no dashboard UI")
+        return
+    version = await hass.async_add_executor_job(_manifest_version)
+    if not data.get(DATA_STATIC):
+        # Home Assistant cannot unregister a static path: register it only once.
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL, str(_WWW_DIR), cache_headers=False)]
+        )
+        data[DATA_STATIC] = True
+    url = f"{STATIC_URL}/{_UI_MODULE}?v={version}"
+    try:
+        api.register_ui_plugin(UI_PLUGIN_ID, url, DASHBOARD_VERSION, requires=["core"])
+    except ValueError as err:
+        _LOGGER.warning("Dashboard UI not declared: %s", err)
+        return
+    data[DATA_UI_PLUGIN] = True
+    _LOGGER.info("Dashboard UI declared to vtherm_dashboard: %s", url)
 
 
 @dataclass
@@ -182,4 +213,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if owned:
         _LOGGER.warning("Could not release the hold of %s; release it from VTherm", owned)
     await store.async_remove()
-    hass.data.pop(DOMAIN, None)
+    data = hass.data.get(DOMAIN, {})
+    data.pop(DATA_OWNED, None)
+    data.pop(DATA_STORE, None)

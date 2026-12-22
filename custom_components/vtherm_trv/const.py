@@ -29,6 +29,8 @@ FALLBACK_PARK_TEMPERATURE = 5.0
 STORAGE_KEY = f"{DOMAIN}.owned"
 DATA_STORE = "store"
 DATA_OWNED = "owned"
+DATA_STATIC = "static_registered"
+DATA_UI_PLUGIN = "ui_plugin_registered"
 STORAGE_VERSION = 1
 
 # A TRV setpoint is re-parked at most this often, so a TRV that refuses or
