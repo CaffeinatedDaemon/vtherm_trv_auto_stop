@@ -21,6 +21,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.start import async_at_started
 from homeassistant.setup import async_when_setup
 from vtherm_api import VThermAPI
 from vtherm_api.log_collector import get_vtherm_logger
@@ -30,11 +32,19 @@ from .const import (
     CONF_RESTART_GAP,
     CONF_STOP_MARGIN,
     CONF_THERMOSTATS,
+    CONF_Z2M_BASE_TOPIC,
+    CONF_Z2M_FILTER,
     DASHBOARD_DOMAIN,
     DATA_OWNED,
     DATA_STATIC,
     DATA_STORE,
     DATA_UI_PLUGIN,
+    DATA_Z2M,
+    ATTR_OVER_CLIMATE,
+    ATTR_UNDERLYING_ENTITIES,
+    DEFAULT_Z2M_BASE_TOPIC,
+    FALLBACK_PARK_TEMPERATURE,
+    SIGNAL_GUARD_UPDATED,
     DASHBOARD_VERSION,
     DEFAULT_RESTART_GAP,
     DEFAULT_STOP_MARGIN,
@@ -46,6 +56,7 @@ from .const import (
     UI_PLUGIN_ID,
 )
 from .guard import TrvGuard
+from .z2m import Z2mVoteFilter, z2m_ieee
 
 _LOGGER = get_vtherm_logger(__name__)
 
@@ -113,6 +124,7 @@ class GuardRuntime:
     store: Store
     owned: set[str]
     guards: dict[str, TrvGuard] = field(default_factory=dict)
+    z2m: Z2mVoteFilter | None = None
     # Disabled guards whose only job is to release a hold left on a thermostat
     # that is no longer configured. They have no entities.
     orphans: list[TrvGuard] = field(default_factory=list)
@@ -125,7 +137,9 @@ def _options(entry: ConfigEntry) -> dict:
     return {**entry.data, **entry.options}
 
 
-async def _async_owned(hass: HomeAssistant) -> tuple[Store, set[str]]:
+async def _async_owned(
+    hass: HomeAssistant,
+) -> tuple[Store, set[str], dict[str, dict[str, Any]]]:
     """The set of thermostats this integration holds, shared for the whole HA run.
 
     Loaded from disk once, then kept in memory, so a reload of the entry (an
@@ -139,18 +153,53 @@ async def _async_owned(hass: HomeAssistant) -> tuple[Store, set[str]]:
         saved = await store.async_load() or {}
         data[DATA_STORE] = store
         data[DATA_OWNED] = set(saved.get("owned", []))
-    return data[DATA_STORE], data[DATA_OWNED]
+        data[DATA_Z2M] = dict(saved.get("z2m", {}))
+    return data[DATA_STORE], data[DATA_OWNED], data[DATA_Z2M]
+
+
+def _trv_threshold(hass: HomeAssistant, trv: str, park: float | None) -> float:
+    """The setpoint above which a TRV counts as heating: just above its park setpoint."""
+    if park is None:
+        state = hass.states.get(trv)
+        try:
+            park = float(state.attributes.get("min_temp")) if state is not None else None
+        except (TypeError, ValueError):
+            park = None
+    return (park if park is not None else FALLBACK_PARK_TEMPERATURE) + 1.0
+
+
+async def _async_run_z2m_filter(
+    hass: HomeAssistant, runtime: GuardRuntime, enabled: bool, park: float | None
+) -> None:
+    """Apply the Zigbee2MQTT override to the guarded TRVs, or remove it when disabled."""
+    z2m = runtime.z2m
+    if z2m is None or not await z2m.async_start():
+        return
+    if not enabled:
+        await z2m.async_remove_all()
+        return
+    wanted: dict[str, tuple[str, float]] = {}
+    for vtherm_entity_id in runtime.guards:
+        state = hass.states.get(vtherm_entity_id)
+        over_climate = (state.attributes.get(ATTR_OVER_CLIMATE) or {}) if state else {}
+        for trv in over_climate.get(ATTR_UNDERLYING_ENTITIES) or []:
+            ieee = z2m_ieee(hass, trv)
+            if ieee is None:
+                z2m.mark_not_z2m(trv)
+                continue
+            wanted[ieee] = (trv, _trv_threshold(hass, trv, park))
+    await z2m.async_sync(wanted)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TrvGuardConfigEntry) -> bool:
     """Create one guard per configured thermostat."""
-    store, owned = await _async_owned(hass)
+    store, owned, z2m_applied = await _async_owned(hass)
 
     @callback
     def save_owned() -> None:
         # Written at once (not delayed): a hold must be on disk before a crash
         # or restart, or it would be mistaken for another plugin's afterwards.
-        snapshot = {"owned": sorted(owned)}
+        snapshot = {"owned": sorted(owned), "z2m": dict(z2m_applied)}
         hass.async_create_task(store.async_save(snapshot), "vtherm_trv save holds")
 
     opts = _options(entry)
@@ -167,6 +216,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrvGuardConfigEntry) -> 
             save_owned=save_owned,
         )
     entry.runtime_data = runtime
+
+    z2m_enabled = bool(opts.get(CONF_Z2M_FILTER, False))
+    if z2m_enabled or z2m_applied:
+
+        @callback
+        def z2m_changed() -> None:
+            for vtherm_entity_id in runtime.guards:
+                async_dispatcher_send(hass, SIGNAL_GUARD_UPDATED.format(vtherm_entity_id))
+
+        runtime.z2m = Z2mVoteFilter(
+            hass,
+            opts.get(CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC),
+            z2m_applied,
+            save_owned,
+            z2m_changed,
+        )
+        for guard in runtime.guards.values():
+            guard.z2m = runtime.z2m
+
+        park_value = float(park) if park not in (None, "") else None
+
+        @callback
+        def _at_started(_hass: HomeAssistant) -> None:
+            # After startup, so the thermostats publish their TRVs and MQTT is up.
+            hass.async_create_task(
+                _async_run_z2m_filter(hass, runtime, z2m_enabled, park_value),
+                "vtherm_trv Zigbee2MQTT vote filter",
+            )
+
+        entry.async_on_unload(async_at_started(hass, _at_started))
 
     # Holds restored by VTherm for a thermostat no longer guarded are released:
     # nothing would ever release them otherwise.
@@ -193,12 +272,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrvGuardConfigEntry) ->
     runtime = entry.runtime_data
     for guard in [*runtime.guards.values(), *runtime.orphans]:
         guard.stop()
+    if runtime.z2m is not None:
+        runtime.z2m.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """The integration is removed: hand every held thermostat back to VTherm."""
-    store, owned = await _async_owned(hass)
+    store, owned, z2m_applied = await _async_owned(hass)
+    if z2m_applied:
+        # Give Zigbee2MQTT back its default action template on every TRV changed.
+        base = _options(entry).get(CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC)
+        z2m = Z2mVoteFilter(hass, base, z2m_applied, lambda: None, lambda: None)
+        if await z2m.async_start():
+            await z2m.async_remove_all()
+            z2m.stop()
     for vtherm_entity_id in list(owned):
         guard = TrvGuard(hass, vtherm_entity_id, 0, 0, None, owned, lambda: None)
         await guard.async_release()
@@ -208,3 +296,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     data = hass.data.get(DOMAIN, {})
     data.pop(DATA_OWNED, None)
     data.pop(DATA_STORE, None)
+    data.pop(DATA_Z2M, None)

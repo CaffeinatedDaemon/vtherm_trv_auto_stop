@@ -39,10 +39,16 @@ class TrvGuardStatusSensor(TrvGuardEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         det = self._guard.detector
-        return {
+        attrs = {
             "level": det.level.value,
             "score": det.score,
             "score_threshold": det.params.threshold,
             "min_minutes": det.params.min_minutes,
             "projected_temperature": det.projected,
         }
+        z2m = self._guard.z2m
+        if z2m is not None:
+            attrs["z2m_vote_filter"] = {
+                trv: z2m.status.get(trv, "pending") for trv in self._guard.trv_entity_ids
+            }
+        return attrs

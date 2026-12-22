@@ -20,6 +20,9 @@ CONF_THERMOSTATS = "thermostats"
 CONF_STOP_MARGIN = "stop_margin"
 CONF_RESTART_GAP = "restart_gap"
 CONF_PARK_TEMPERATURE = "park_temperature"
+CONF_Z2M_FILTER = "z2m_vote_filter"
+CONF_Z2M_BASE_TOPIC = "z2m_base_topic"
+DEFAULT_Z2M_BASE_TOPIC = "zigbee2mqtt"
 
 DEFAULT_STOP_MARGIN = 0.0
 DEFAULT_RESTART_GAP = 0.3
@@ -29,6 +32,7 @@ FALLBACK_PARK_TEMPERATURE = 5.0
 STORAGE_KEY = f"{DOMAIN}.owned"
 DATA_STORE = "store"
 DATA_OWNED = "owned"
+DATA_Z2M = "z2m_applied"
 DATA_STATIC = "static_registered"
 DATA_UI_PLUGIN = "ui_plugin_registered"
 STORAGE_VERSION = 1

@@ -115,6 +115,33 @@ and **restart gap** controls, in the dashboard tab or on the room's device.
 > receiver itself. The central boiler entity is not a TRV of a room thermostat,
 > so the guard never touches it.
 
+### Zigbee2MQTT vote filter (recommended for Zigbee2MQTT TRVs)
+
+VTherm counts a TRV's boiler vote from the TRV entity's own `hvac_action`, not
+from the thermostat's mode. Some valves keep reporting `heat` for a while after
+being parked at their minimum setpoint, so a held room can still fire the boiler.
+
+Turn on **Zigbee2MQTT vote filter** in the integration's options. For each
+guarded TRV paired with Zigbee2MQTT, the plugin sets this per-device override
+through the Zigbee2MQTT API. Zigbee2MQTT saves it and re-announces the device;
+no restart, no file editing:
+
+```yaml
+homeassistant:
+  climate:
+    action_template: >-   # heating only while the valve heats AND setpoint > park + 1 °C
+```
+
+- A parked TRV always reports `idle`. Normal heating is unchanged.
+- Only the TRVs of the guarded thermostats are changed, never the boiler receiver.
+  Other options of each device are kept.
+- Turning the option off, dropping a room or removing the integration restores
+  Zigbee2MQTT's default.
+- The per-TRV result is in the status sensor's `z2m_vote_filter` attribute
+  (`applied`, `pending`, `not a Zigbee2MQTT device` or `error: …`).
+- Needs the MQTT integration. Change **Zigbee2MQTT base topic** if yours is not
+  `zigbee2mqtt`.
+
 ### Levels
 
 Each room has a **TRV guard level** select. It sets how cautiously the guard

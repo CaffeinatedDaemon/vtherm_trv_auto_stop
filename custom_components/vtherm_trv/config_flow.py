@@ -17,8 +17,11 @@ from .const import (
     CONF_RESTART_GAP,
     CONF_STOP_MARGIN,
     CONF_THERMOSTATS,
+    CONF_Z2M_BASE_TOPIC,
+    CONF_Z2M_FILTER,
     DEFAULT_RESTART_GAP,
     DEFAULT_STOP_MARGIN,
+    DEFAULT_Z2M_BASE_TOPIC,
     DOMAIN,
     VTHERM_DOMAIN,
 )
@@ -86,6 +89,13 @@ def _schema(hass: HomeAssistant, defaults: dict[str, Any]) -> vol.Schema:
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+            vol.Required(
+                CONF_Z2M_FILTER, default=defaults.get(CONF_Z2M_FILTER, False)
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_Z2M_BASE_TOPIC,
+                default=defaults.get(CONF_Z2M_BASE_TOPIC, DEFAULT_Z2M_BASE_TOPIC),
+            ): selector.TextSelector(),
             vol.Optional(
                 CONF_PARK_TEMPERATURE,
                 description={"suggested_value": park} if park is not None else None,

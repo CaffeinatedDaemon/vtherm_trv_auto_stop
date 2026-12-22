@@ -100,6 +100,8 @@ class TrvGuard:
 
         self.enabled = True
         self.detector = HoldDetector()
+        # Zigbee2MQTT vote filter, when enabled; read by the status sensor.
+        self.z2m = None
         self.decision = GuardDecision(False, Reason.BELOW_TARGET)
         self.trv_entity_ids: list[str] = []
         self.room: float | None = None

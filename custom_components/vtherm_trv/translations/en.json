@@ -9,7 +9,13 @@
           "thermostats": "Thermostats to guard",
           "stop_margin": "Default stop margin (new rooms): hold at target + this",
           "restart_gap": "Default restart gap (new rooms): release at target - this",
-          "park_temperature": "TRV park setpoint (empty = TRV minimum)"
+          "park_temperature": "TRV park setpoint (empty = TRV minimum)",
+          "z2m_vote_filter": "Zigbee2MQTT vote filter: parked TRVs never call for the boiler",
+          "z2m_base_topic": "Zigbee2MQTT base topic"
+        },
+        "data_description": {
+          "z2m_vote_filter": "For TRVs paired with Zigbee2MQTT. Sets a per-device Home Assistant override in Zigbee2MQTT so a TRV parked at its minimum setpoint reports idle, even if its valve still says heat. Removed again when turned off.",
+          "z2m_base_topic": "Only change if your Zigbee2MQTT uses another base_topic than zigbee2mqtt."
         }
       }
     },
@@ -31,7 +37,13 @@
           "thermostats": "Thermostats to guard",
           "stop_margin": "Default stop margin (new rooms): hold at target + this",
           "restart_gap": "Default restart gap (new rooms): release at target - this",
-          "park_temperature": "TRV park setpoint (empty = TRV minimum)"
+          "park_temperature": "TRV park setpoint (empty = TRV minimum)",
+          "z2m_vote_filter": "Zigbee2MQTT vote filter: parked TRVs never call for the boiler",
+          "z2m_base_topic": "Zigbee2MQTT base topic"
+        },
+        "data_description": {
+          "z2m_vote_filter": "For TRVs paired with Zigbee2MQTT. Sets a per-device Home Assistant override in Zigbee2MQTT so a TRV parked at its minimum setpoint reports idle, even if its valve still says heat. Removed again when turned off.",
+          "z2m_base_topic": "Only change if your Zigbee2MQTT uses another base_topic than zigbee2mqtt."
         }
       }
     },

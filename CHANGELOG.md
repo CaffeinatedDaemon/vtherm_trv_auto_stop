@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- Zigbee2MQTT vote filter (opt-in): for TRVs paired with Zigbee2MQTT, sets a
+  per-device Home Assistant override (`homeassistant.climate.action_template`)
+  through the Zigbee2MQTT runtime API, so a TRV parked at its minimum setpoint
+  reports `idle` even if its valve still says `heat`. VTherm counts boiler
+  votes from that `hvac_action`, so a held room can no longer fire the boiler.
+  Only the guarded thermostats' TRVs are changed, other device options are kept,
+  and the override is removed when the option is turned off, a room is dropped
+  or the integration is removed. Per-TRV result in the status sensor
+  (`z2m_vote_filter` attribute).
+
 ## 0.3.3
 
 - Fix: 0.3.2 failed to load ("cannot import name 'ATTR_COMPONENT'"). The
